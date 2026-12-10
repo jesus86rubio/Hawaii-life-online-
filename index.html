@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>HAWAII LIFE ONLINE — Alpha 0.3</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#7fb7c8;font-family:Arial,Helvetica,sans-serif;color:#fff}
+#game{position:fixed;inset:0}canvas{display:block;width:100%;height:100%}
+#top{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
+.pill{background:rgba(8,20,29,.78);border:1px solid rgba(255,255,255,.32);border-radius:12px;padding:10px 13px;font-weight:700;text-shadow:0 1px 2px #000;backdrop-filter:blur(8px)}
+#brand{font-size:14px;letter-spacing:.5px}#cash{font-size:15px}#mission{position:fixed;top:62px;left:50%;transform:translateX(-50%);white-space:nowrap;max-width:90vw;font-size:12px}
+#hint{position:fixed;left:12px;bottom:178px;font-size:12px;text-shadow:0 2px 3px #000;background:rgba(0,0,0,.24);padding:7px 10px;border-radius:8px}
+#controls{position:fixed;left:12px;right:12px;bottom:18px;display:flex;justify-content:space-between;align-items:flex-end;pointer-events:none}
+#pad{display:grid;grid-template-columns:54px 54px 54px;grid-template-rows:54px 54px;gap:6px;pointer-events:auto}
+.ctrl{border:1px solid rgba(255,255,255,.55);border-radius:15px;background:rgba(7,25,38,.78);color:#fff;font-size:23px;font-weight:bold;touch-action:none;box-shadow:0 3px 10px #0005}
+#up{grid-column:2}#left{grid-column:1;grid-row:2}#down{grid-column:2;grid-row:2}#right{grid-column:3;grid-row:2}
+#actions{display:flex;flex-direction:column;gap:7px;pointer-events:auto}
+.action{font-size:12px;padding:11px 13px;min-width:132px;text-align:left}
+#map{position:fixed;right:12px;top:112px;width:92px;height:92px;border-radius:50%;border:2px solid #fff9;background:rgba(3,20,27,.62);overflow:hidden}
+#map canvas{width:100%;height:100%}
+#toast{position:fixed;left:50%;top:48%;transform:translate(-50%,-50%);background:rgba(3,18,28,.9);padding:12px 18px;border:1px solid #fff7;border-radius:12px;display:none;font-weight:bold}
+@media(min-width:700px){#pad{transform:scale(1.2);transform-origin:bottom left}.action{font-size:14px}.pill{font-size:16px}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="top"><div class="pill" id="brand">🌺 HAWAII LIFE ONLINE <small style="display:block;font-size:10px;font-weight:400;margin-top:3px">ALPHA 0.3 · ISLAND DISTRICT</small></div><div class="pill" id="cash">$500</div></div>
+<div id="mission" class="pill">Explora Honolulu · Encuentra el punto de encuentro</div>
+<div id="map"><canvas id="mapCanvas" width="184" height="184"></canvas></div>
+<div id="hint">Joystick: flechas · Arrastra la pantalla para girar la cámara</div>
+<div id="controls">
+ <div id="pad">
+  <button class="ctrl" id="up">▲</button><button class="ctrl" id="left">◀</button><button class="ctrl" id="down">▼</button><button class="ctrl" id="right">▶</button>
+ </div>
+ <div id="actions">
+  <button class="ctrl action" id="carBtn">🚗 Entrar al coche</button>
+  <button class="ctrl action" id="camBtn">📷 Cambiar cámara</button>
+  <button class="ctrl action" id="missionBtn">🎯 Iniciar misión</button>
+ </div>
+</div>
+<div id="toast"></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+const root=document.getElementById('game');
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x9bd3e5);
+scene.fog=new THREE.Fog(0x9bd3e5,75,260);
+const camera=new THREE.PerspectiveCamera( sixty(),innerWidth/innerHeight,.1,600);
+function sixty(){return 62}
+const renderer=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
+renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.08;
+root.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xc9edff,0x55704b,2.0));
+const sun=new THREE.DirectionalLight(0xffedcf,3.0);sun.position.set(-45,85,35);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.camera.left=-100;sun.shadow.camera.right=100;sun.shadow.camera.top=100;sun.shadow.camera.bottom=-100;scene.add(sun);
+
+const mat=(c,r=.85,m=0)=>new THREE.MeshStandardMaterial({color:c,roughness:r,metalness:m});
+const grass=mat(0x4c8059),sand=mat(0xe4c99a),road=mat(0x343b40,.96),line=mat(0xf5e7a4),concrete=mat(0x8c9694),glass=new THREE.MeshPhysicalMaterial({color:0x79b7c8,roughness:.18,metalness:.25,transparent:true,opacity:.58}),white=mat(0xf1eee4),dark=mat(0x202a32),leaf=mat(0x246b49),leaf2=mat(0x3d8b54),trunk=mat(0x886447),gold=mat(0xffc64a);
+function box(w,h,d,material,x,y,z,cast=true){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);o.position.set(x,y,z);o.castShadow=cast;o.receiveShadow=true;scene.add(o);return o}
+function cylinder(rt,rb,h,material,x,y,z,seg=10){let o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg),material);o.position.set(x,y,z);o.castShadow=true;scene.add(o);return o}
+function palm(x,z,s=1){
+ cylinder(.22*s,.34*s,5*s,trunk,x,2.5*s,z,8);
+ for(let i=0;i<8;i++){let a=i*Math.PI/4;let l=3.1*s;let leafMesh=new THREE.Mesh(new THREE.ConeGeometry(.22*s,l,5),i%2?leaf:leaf2);leafMesh.position.set(x+Math.cos(a)*1.25*s,5*s,z+Math.sin(a)*1.25*s);leafMesh.rotation.z=Math.PI/2.5;leafMesh.rotation.y=-a;leafMesh.scale.set(1,.23,1);leafMesh.castShadow=true;scene.add(leafMesh)}
+}
+function building(x,z,w,d,h,color){
+ let b=box(w,h,d,mat(color,.9),x,h/2,z);
+ box(w+0.25,.25,d+0.25,mat(0x555e61),x,h+.12,z);
+ for(let y=1.5;y<h-0.5;y+=2.2){
+  for(let xx=-w/2+1;xx<w/2-.4;xx+=2.1){
+   box(.95,1.15,.06,glass,x+xx,y,z-d/2-.04,false);
+  }
+ }
+ // entrance
+ box(1.2,2,.12,dark,x,h/2,z-d/2-.1,false);
+ return b;
+}
+// island terrain and ocean
+let ocean=new THREE.Mesh(new THREE.PlaneGeometry(900,900),mat(0x218da7,.32,.1));ocean.rotation.x=-Math.PI/2;ocean.position.y=-1.1;scene.add(ocean);
+let island=new THREE.Mesh(new THREE.CircleGeometry(190,96),grass);island.rotation.x=-Math.PI/2;island.position.y=-.85;island.receiveShadow=true;scene.add(island);
+let beach=new THREE.Mesh(new THREE.RingGeometry(92,112,96),sand);beach.rotation.x=-Math.PI/2;beach.position.y=-.72;scene.add(beach);
+// rolling green hill / volcanic ridge
+let hill=new THREE.Mesh(new THREE.ConeGeometry(58,38,9),mat(0x526d54));hill.position.set(-72,18,-105);hill.rotation.y=.35;hill.castShadow=true;scene.add(hill);
+let hill2=new THREE.Mesh(new THREE.ConeGeometry(42,28,8),mat(0x64795b));hill2.position.set(-118,13,-82);scene.add(hill2);
+// roads
+box(18,.16,220,road,0,.05,0,false);box(220,.16,18,road,0,.06,0,false);
+for(let z=-100;z<=100;z+=12)box(.22,.025,5,line,0,.15,z,false);
+for(let x=-100;x<=100;x+=12)box(5,.025,.22,line,x,.16,0,false);
+// city blocks
+const colors=[0xd4c1a0,0xc8d1d1,0xd7d0bc,0xb6c4c6,0xe0b68f,0x9faeb0];
+for(let i=0;i<22;i++){
+ let x=(i%6-2.5)*24+ (i%2?4:-4), z=(Math.floor(i/6)-1.5)*27-22;
+ if(Math.abs(x)<15||Math.abs(z)<14)continue;
+ let w=10+(i%3)*3,d=9+(i%4)*2,h=9+(i%5)*4;
+ building(x,z,w,d,h,colors[i%colors.length]);
+}
+for(let i=0;i<30;i++){
+ let a=i*Math.PI*2/30, r=78+(i%3)*5;
+ palm(Math.cos(a)*r,Math.sin(a)*r,.75+(i%3)*.1);
+}
+// small roadside shops
+building(28,-18,13,12,8,0xe0b58a);building(-30,20,14,12,10,0xc6d4d0);
+box(4,.3,2,mat(0xe9d5a5),28,5,-24); // sign awning
+// parked cars
+function makeCar(x,z,color){
+ let g=new THREE.Group();let body=new THREE.Mesh(new THREE.BoxGeometry(4.4,1.1,2.1),mat(color,.45,.25));body.position.y=.95;body.castShadow=true;g.add(body);
+ let cabin=new THREE.Mesh(new THREE.BoxGeometry(2.2,.9,1.75),glass);cabin.position.set(-.25,1.85,0);g.add(cabin);
+ for(let xx of [-1.45,1.45])for(let zz of [-1,1]){let w=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.25,16),dark);w.rotation.x=Math.PI/2;w.position.set(xx,.52,zz);g.add(w)}
+ g.position.set(x,0,z);scene.add(g);return g;
+}
+let car=makeCar(9,8,0xc52f36);makeCar(-24,-8,0xd9d8d0);makeCar(38,28,0x244d86);
+// player proper-ish stylized humanoid
+const player=new THREE.Group();
+let skin=mat(0xc98d68),shirt=mat(0x246c8e),pants=mat(0x283444),shoe=mat(0x171b20);
+function limb(parent,geo,material,x,y,z){let m=new THREE.Mesh(geo,material);m.position.set(x,y,z);m.castShadow=true;parent.add(m);return m}
+limb(player,new THREE.CapsuleGeometry(.43,.75,5,10),shirt,0,1.55,0);
+limb(player,new THREE.SphereGeometry(.31,16,12),skin,0,2.45,0);
+limb(player,new THREE.CylinderGeometry(.14,.16,.78,10),pants,-.22,.55,0);
+limb(player,new THREE.CylinderGeometry(.14,.16,.78,10),pants,.22,.55,0);
+limb(player,new THREE.BoxGeometry(.3,.18,.52),shoe,-.22,.12,.08);
+limb(player,new THREE.BoxGeometry(.3,.18,.52),shoe,.22,.12,.08);
+for(let s of [-1,1]){
+ let arm=limb(player,new THREE.CapsuleGeometry(.13,.62,4,8),shirt,s*.55,1.55,0);arm.rotation.z=s*.16;
+}
+player.position.set(0,0,32);scene.add(player);
+const marker=new THREE.Mesh(new THREE.TorusGeometry(2.5,.18,8,32),gold);marker.rotation.x=Math.PI/2;marker.position.set(31,.35,-32);scene.add(marker);
+const markerLight=new THREE.PointLight(0xffc64a,3,18);markerLight.position.set(31,3,-32);scene.add(markerLight);
+
+let driving=false,third=true,mission=false,cash=500,heading=0,speed=0;
+const keys={up:false,down:false,left:false,right:false};
+function toast(t){let el=document.getElementById('toast');el.textContent=t;el.style.display='block';setTimeout(()=>el.style.display='none',1900)}
+function updateCash(){document.getElementById('cash').textContent='$'+cash}
+function moveBtn(id,k){let b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();keys[k]=true;b.setPointerCapture(e.pointerId)});['pointerup','pointercancel','lostpointercapture'].forEach(ev=>b.addEventListener(ev,()=>keys[k]=false))}
+moveBtn('up','up');moveBtn('down','down');moveBtn('left','left');moveBtn('right','right');
+document.getElementById('camBtn').onclick=()=>{third=!third;toast(third?'Cámara en tercera persona':'Cámara cercana')};
+document.getElementById('carBtn').onclick=()=>{let dist=player.position.distanceTo(car.position);if(!driving&&dist<9){driving=true;player.visible=false;toast('Has entrado en el coche')}else if(driving){driving=false;player.visible=true;player.position.copy(car.position).add(new THREE.Vector3(3,0,0));toast('Has salido del coche')}else toast('Acércate al coche rojo')};
+document.getElementById('missionBtn').onclick=()=>{mission=true;document.getElementById('mission').textContent='Misión: llega al círculo dorado';toast('Nueva misión: punto de encuentro')};
+let dragging=false,lastX=0;renderer.domElement.addEventListener('pointerdown',e=>{dragging=true;lastX=e.clientX});window.addEventListener('pointerup',()=>dragging=false);window.addEventListener('pointermove',e=>{if(dragging){heading-=(e.clientX-lastX)*.006;lastX=e.clientX}});
+window.addEventListener('keydown',e=>{if(e.key==='ArrowUp'||e.key==='w')keys.up=true;if(e.key==='ArrowDown'||e.key==='s')keys.down=true;if(e.key==='ArrowLeft'||e.key==='a')keys.left=true;if(e.key==='ArrowRight'||e.key==='d')keys.right=true});
+window.addEventListener('keyup',e=>{if(e.key==='ArrowUp'||e.key==='w')keys.up=false;if(e.key==='ArrowDown'||e.key==='s')keys.down=false;if(e.key==='ArrowLeft'||e.key==='a')keys.left=false;if(e.key==='ArrowRight'||e.key==='d')keys.right=false});
+const mapCtx=document.getElementById('mapCanvas').getContext('2d');
+function drawMap(){mapCtx.clearRect(0,0,184,184);mapCtx.fillStyle='#287b82';mapCtx.fillRect(0,0,184,184);mapCtx.fillStyle='#5c9164';mapCtx.beginPath();mapCtx.arc(92,92,77,0,Math.PI*2);mapCtx.fill();mapCtx.strokeStyle='#e3d2a3';mapCtx.lineWidth=7;mapCtx.beginPath();mapCtx.arc(92,92,64,0,Math.PI*2);mapCtx.stroke();mapCtx.fillStyle='#343b40';mapCtx.fillRect(84,15,16,154);mapCtx.fillRect(15,84,154,16);mapCtx.fillStyle='#ffd15c';mapCtx.beginPath();mapCtx.arc(92+31,92+32,5,0,Math.PI*2);mapCtx.fill();let px=92+player.position.x*.55,pz=92+player.position.z*.55;mapCtx.fillStyle='#fff';mapCtx.beginPath();mapCtx.arc(px,pz,5,0,Math.PI*2);mapCtx.fill()}
+let clock=new THREE.Clock();
+function animate(){
+ requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);
+ let turn=(keys.left?1:0)-(keys.right?1:0);
+ if(driving){heading+=turn*dt*1.9;let throttle=(keys.up?1:0)-(keys.down?1:0);speed+=(throttle*20-speed*1.5)*dt;speed=THREE.MathUtils.clamp(speed,-9,24);car.rotation.y=heading;car.position.x+=Math.sin(heading)*speed*dt;car.position.z+=Math.cos(heading)*speed*dt;player.position.copy(car.position)}
+ else {heading+=turn*dt*2.1;let f=(keys.up?1:0)-(keys.down?1:0);if(f){player.position.x+=Math.sin(heading)*f*9*dt;player.position.z+=Math.cos(heading)*f*9*dt;}player.rotation.y=heading}
+ if(mission&&player.position.distanceTo(marker.position)<5){mission=false;cash+=250;updateCash();document.getElementById('mission').textContent='¡Misión completada! Vuelve a explorar la isla';toast('Misión completada · +$250')}
+ let target=new THREE.Vector3();
+ if(third){target.set(player.position.x-Math.sin(heading)*10,player.position.y+6,player.position.z-Math.cos(heading)*10);camera.position.lerp(target,.09);camera.lookAt(player.position.x,player.position.y+1.4,player.position.z)}
+ else {camera.position.set(player.position.x,player.position.y+2.2,player.position.z);camera.rotation.set(0,heading,0)}
+ drawMap();renderer.render(scene,camera);
+}
+camera.position.set(0,8,45);animate();
+window.addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script>
+</body></html>
